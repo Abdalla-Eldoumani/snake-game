@@ -165,7 +165,6 @@ game_loop:
     b       game_loop
 
 pause_loop:
-    bl      draw_game
     bl      display_pause_message
 
     // Sleep briefly and continue checking input
@@ -216,18 +215,6 @@ draw_animated_logo_frame:
     mov     x0, STDOUT_FILENO
     ldr     x1, =move_cursor_home
     mov     x2, move_cursor_home_len
-    mov     x8, SYS_WRITE
-    svc     0
-
-    // Output 2 newlines for spacing at top
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =anim_newline
-    mov     x2, anim_newline_len
-    mov     x8, SYS_WRITE
-    svc     0
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =anim_newline
-    mov     x2, anim_newline_len
     mov     x8, SYS_WRITE
     svc     0
 
@@ -4275,7 +4262,7 @@ logo_row_5: .ascii "    ███████ ██   ████ ██   █
 logo_row_5_len = . - logo_row_5
 
 // Subtitle (stays static)
-logo_subtitle: .ascii "\n\x1b[93m           ~ Classic Arcade Game ~\x1b[0m\n\n"
+logo_subtitle: .ascii "\x1b[93m           ~ Classic Arcade Game ~\x1b[0m\n\n"
 logo_subtitle_len = . - logo_subtitle
 
 anim_newline: .ascii "\n"
@@ -4353,7 +4340,7 @@ header_bar_len = . - header_bar
 score_text: .ascii "\x1b[93m Score:\x1b[0m "
 score_text_len = . - score_text
 
-controls_text: .ascii "\x1b[90m WASD/Arrows=Move | SPACE=Pause | Q=Quit\x1b[0m\n"
+controls_text: .ascii "\x1b[90m WASD/Arrows=Move | SPACE=Pause | Q=Quit\x1b[0m"
 controls_text_len = . - controls_text
 
 game_over_text: .ascii "\n\x1b[91m\x1b[1m  ╔═══════════════════════════╗\n  ║       GAME OVER           ║\n  ╚═══════════════════════════╝\x1b[0m\n\n"
@@ -4377,7 +4364,13 @@ stats_len_text_len = . - stats_len_text
 stats_combo_text: .ascii "\x1b[93m    Best Combo:  \x1b[0mx"
 stats_combo_text_len = . - stats_combo_text
 
-pause_text: .ascii "\n\x1b[93m\x1b[1m  ╔═══════════════════════════════════╗\n  ║  PAUSED - Press SPACE to resume  ║\n  ╚═══════════════════════════════════╝\x1b[0m\n"
+pause_text:
+    .ascii "\x1b[93m\x1b[1m"
+    .ascii "\x1b[10;36H╔═══════════════════╗"
+    .ascii "\x1b[11;36H║      PAUSED       ║"
+    .ascii "\x1b[12;36H║  SPACE to resume  ║"
+    .ascii "\x1b[13;36H╚═══════════════════╝"
+    .ascii "\x1b[0m"
 pause_text_len = . - pause_text
 
 level_display_text: .ascii " \x1b[90m|\x1b[0m\x1b[95m Level:\x1b[0m"
@@ -4415,7 +4408,7 @@ restart_prompt_len = . - restart_prompt
 new_record_text: .ascii "\n\x1b[93m\x1b[5m  ★★★ NEW HIGH SCORE! ★★★\x1b[0m\n"
 new_record_text_len = . - new_record_text
 
-level_select_text: .ascii "\x1b[1m\x1b[96m    SELECT YOUR CHALLENGE:\x1b[0m\n\n"
+level_select_text: .ascii "\x1b[1m\x1b[96m    SELECT A MODE:\x1b[0m\n"
 level_select_text_len = . - level_select_text
 
 level_1_text: .ascii "\x1b[92m CLASSIC \x1b[0m\x1b[90m- Traditional snake with walls\x1b[0m\n"
@@ -4424,7 +4417,7 @@ level_1_text_len = . - level_1_text
 level_2_text: .ascii "\x1b[96m ENDLESS \x1b[0m\x1b[90m- Wrap around screen edges\x1b[0m\n"
 level_2_text_len = . - level_2_text
 
-level_3_text: .ascii "\x1b[93m SPEED   \x1b[0m\x1b[90m- Lightning fast challenge\x1b[0m\n"
+level_3_text: .ascii "\x1b[93m SPEED   \x1b[0m\x1b[90m- The same board, much faster\x1b[0m\n"
 level_3_text_len = . - level_3_text
 
 level_4_text: .ascii "\x1b[95m MAZE    \x1b[0m\x1b[90m- Navigate around obstacles\x1b[0m\n"
@@ -4433,10 +4426,10 @@ level_4_text_len = . - level_4_text
 level_5_text: .ascii "\x1b[91m HYPER   \x1b[0m\x1b[90m- Accelerates with every bite\x1b[0m\n"
 level_5_text_len = . - level_5_text
 
-level_6_text: .ascii "\x1b[94m MINES   \x1b[0m\x1b[90m- Wrapping field, growing minefield\x1b[0m\n"
+level_6_text: .ascii "\x1b[94m MINES   \x1b[0m\x1b[90m- Edges wrap, and a new mine drops every five seconds\x1b[0m\n"
 level_6_text_len = . - level_6_text
 
-quit_option_text: .ascii "\x1b[91m EXIT   \x1b[0m\x1b[90m- Quit to terminal\x1b[0m\n\n"
+quit_option_text: .ascii "\x1b[91m EXIT    \x1b[0m\x1b[90m- Quit to terminal\x1b[0m\n"
 quit_option_text_len = . - quit_option_text
 
 // High score display for menu
@@ -4446,29 +4439,29 @@ high_score_label_len = . - high_score_label
 hs_classic_label: .ascii "    \x1b[92mClassic:\x1b[0m "
 hs_classic_label_len = . - hs_classic_label
 
-hs_endless_label: .ascii "  \x1b[96mEndless:\x1b[0m "
+hs_endless_label: .ascii "\x1b[27G\x1b[96mEndless:\x1b[0m "
 hs_endless_label_len = . - hs_endless_label
 
 hs_speed_label: .ascii "\n    \x1b[93mSpeed:\x1b[0m   "
 hs_speed_label_len = . - hs_speed_label
 
-hs_maze_label: .ascii "  \x1b[95mMaze:\x1b[0m    "
+hs_maze_label: .ascii "\x1b[27G\x1b[95mMaze:\x1b[0m    "
 hs_maze_label_len = . - hs_maze_label
 
 hs_hyper_label: .ascii "\n    \x1b[91mHyper:\x1b[0m   "
 hs_hyper_label_len = . - hs_hyper_label
 
-hs_mines_label: .ascii "  \x1b[94mMines:\x1b[0m   "
+hs_mines_label: .ascii "\x1b[27G\x1b[94mMines:\x1b[0m   "
 hs_mines_label_len = . - hs_mines_label
 
-hs_divider: .ascii "\n\x1b[90m    ─────────────────────────────────\x1b[0m\n\n"
+hs_divider: .ascii "\n\x1b[90m    ─────────────────────────────────\x1b[0m\n"
 hs_divider_len = . - hs_divider
 
 level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S to select, ENTER to start, Q to quit\x1b[0m\n"
 level_select_prompt_len = . - level_select_prompt
 
-// Cursor position to menu start (row 12, column 1) + clear to end of screen
-cursor_to_menu: .ascii "\x1b[12;1H\x1b[J"
+// The list starts under the logo, on row 8. Everything has to fit in 24 rows.
+cursor_to_menu: .ascii "\x1b[8;1H\x1b[J"
 cursor_to_menu_len = . - cursor_to_menu
 
 level_indicator: .ascii "  \x1b[97m\x1b[1m▶ \x1b[0m"
