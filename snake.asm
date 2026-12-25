@@ -1713,23 +1713,11 @@ add_score:
     ldr     x0, =score
     ldr     w1, [x0]
 
-    // Check for potential overflow
-    // MAX_SCORE, built in two halves because it exceeds a mov immediate
-    movz    w3, 0xC9FF
-    movk    w3, 0x3B9A, lsl 16
-    sub     w4, w3, w1  // w4 = MAX_SCORE - current_score
-    cmp     w2, w4      // Compare points_to_add with remaining capacity
-    b.le    safe_add    // If points_to_add <= remaining, safe to add
-
-    // Would overflow, clamp to MAX_SCORE
-    str     w3, [x0]
-    b       add_score_done
-
-safe_add:
+    ldr     w3, =MAX_SCORE
     add     w1, w1, w2
+    cmp     w1, w3
+    csel    w1, w1, w3, lt
     str     w1, [x0]
-
-add_score_done:
 
     ldr     x0, =food_count
     ldr     w1, [x0]
