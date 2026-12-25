@@ -1225,6 +1225,7 @@ handle_input:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
 
+next_key:
     mov     x0, 1
     bl      read_keys
 
@@ -1264,7 +1265,7 @@ handle_input:
     cmp     w0, 0x1b
     b.eq    handle_arrow_keys
 
-    b       handle_input_done
+    b       next_key
 
 set_quit_flag:
     ldr     x0, =quit_flag
@@ -1273,39 +1274,28 @@ set_quit_flag:
     b       handle_input_done
 
 set_direction_up:
-    ldr     x0, =snake_direction
-    ldr     w1, [x0]
-    cmp     w1, DIR_DOWN
-    b.eq    handle_input_done
-    mov     w1, DIR_UP
-    str     w1, [x0]
-    b       handle_input_done
-
+    mov     w2, DIR_UP
+    b       turn
 set_direction_down:
-    ldr     x0, =snake_direction
-    ldr     w1, [x0]
-    cmp     w1, DIR_UP
-    b.eq    handle_input_done
-    mov     w1, DIR_DOWN
-    str     w1, [x0]
-    b       handle_input_done
-
+    mov     w2, DIR_DOWN
+    b       turn
 set_direction_left:
-    ldr     x0, =snake_direction
-    ldr     w1, [x0]
-    cmp     w1, DIR_RIGHT
-    b.eq    handle_input_done
-    mov     w1, DIR_LEFT
-    str     w1, [x0]
-    b       handle_input_done
-
+    mov     w2, DIR_LEFT
+    b       turn
 set_direction_right:
+    mov     w2, DIR_RIGHT
+
+// Only a change between across and up-down is a turn. Any other key is used up here, or holding
+// one down would keep the next turn waiting behind it, one step per repeat.
+turn:
+    ldr     x0, =game_paused
+    ldr     w1, [x0]
+    cbnz    w1, next_key            // two turns in one pause would send the head into the neck
     ldr     x0, =snake_direction
     ldr     w1, [x0]
-    cmp     w1, DIR_LEFT
-    b.eq    handle_input_done
-    mov     w1, DIR_RIGHT
-    str     w1, [x0]
+    eor     w3, w1, w2
+    tbz     w3, 0, next_key
+    str     w2, [x0]
     b       handle_input_done
 
 handle_arrow_keys:
@@ -1330,7 +1320,18 @@ handle_arrow_keys:
     b.eq    set_direction_right
     cmp     w1, 'D'
     b.eq    set_direction_left
-    b       handle_input_done
+
+// Ctrl-Left is ESC [ 1 ; 5 D. The code ends on its first letter or ~, and none of it is a turn.
+skip_code:
+    cmp     w1, '@'
+    b.ge    next_key
+    mov     x0, 1
+    bl      read_keys
+    cmp     x0, 1
+    b.ne    handle_input_done
+    ldr     x0, =input_buffer
+    ldrb    w1, [x0]
+    b       skip_code
 
 toggle_pause:
     ldr     x0, =game_paused
@@ -2924,6 +2925,11 @@ calculate_elapsed_time:
     bl      get_current_time
 
     ldr     x0, =current_time
+    ldr     x1, =pause_start_time
+    ldr     x2, =game_paused
+    ldr     w2, [x2]
+    cmp     w2, 0
+    csel    x0, x0, x1, eq
     ldr     x1, =game_start_time
     ldr     x2, [x0]
     ldr     x3, [x1]
