@@ -137,10 +137,6 @@ _start:
     cmp     x0, 0
     b.ne    leave_and_exit
 
-    bl      set_nonblocking_input
-    cmp     x0, 0
-    b.ne    leave_and_exit
-
     bl      enter_screen
     bl      load_high_scores
 
@@ -419,12 +415,8 @@ level_selection_loop:
 
     bl      display_level_options
 
-    // Try to read a key (non-blocking: read returns at once when no key is waiting)
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
 
     cmp     x0, 1
     b.ne    level_selection_sleep
@@ -491,19 +483,13 @@ level_wrap_to_normal:
 
 level_handle_arrows:
     // Read next two bytes for arrow key sequence
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
     cmp     x0, 1
     b.ne    level_selection_sleep
 
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
     cmp     x0, 1
     b.ne    level_selection_sleep
 
@@ -854,11 +840,8 @@ clear_input_buffer:
     mov     fp, sp
 
 clear_buffer_loop:
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
 
     cmp     x0, 1
     b.eq    clear_buffer_loop
@@ -914,19 +897,43 @@ set_raw_mode:
     ldp     fp, lr, [sp], 16
     ret
 
-set_nonblocking_input:
-    stp     fp, lr, [sp, -16]!
+// Reads up to x0 keys into input_buffer and returns how many there were, 0 or less for none.
+// The flag that stops read from waiting belongs to the terminal, so it covers output as well: left
+// on, a terminal that falls behind loses parts of the picture.
+read_keys:
+    stp     fp, lr, [sp, -32]!
     mov     fp, sp
+    stp     x19, x20, [sp, 16]
 
-    ldr     x2, =stdin_flags
-    ldr     x2, [x2]
-    orr     x2, x2, O_NONBLOCK
+    mov     x19, x0
+    ldr     x20, =stdin_flags
+    ldr     x20, [x20]
+
+    orr     x0, x20, O_NONBLOCK
+    bl      set_stdin_flags
+
+    mov     x0, STDIN_FILENO
+    ldr     x1, =input_buffer
+    mov     x2, x19
+    mov     x8, SYS_READ
+    svc     0
+    mov     x19, x0
+
+    mov     x0, x20
+    bl      set_stdin_flags
+
+    mov     x0, x19
+    ldp     x19, x20, [sp, 16]
+    ldp     fp, lr, [sp], 32
+    ret
+
+// x0 = the new flags
+set_stdin_flags:
+    mov     x2, x0
     mov     x0, STDIN_FILENO
     mov     x1, F_SETFL
     mov     x8, SYS_FCNTL
     svc     0
-
-    ldp     fp, lr, [sp], 16
     ret
 
 enter_screen:
@@ -954,12 +961,9 @@ leave_screen:
     mov     x8, SYS_IOCTL
     svc     0
 
-    mov     x0, STDIN_FILENO
-    mov     x1, F_SETFL
-    ldr     x2, =stdin_flags
-    ldr     x2, [x2]
-    mov     x8, SYS_FCNTL
-    svc     0
+    ldr     x0, =stdin_flags
+    ldr     x0, [x0]
+    bl      set_stdin_flags
 
     mov     x0, STDOUT_FILENO
     ldr     x1, =leave_screen_seq
@@ -1257,11 +1261,8 @@ handle_input:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
 
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
 
     cmp     x0, 1
     b.ne    handle_input_done
@@ -1345,11 +1346,8 @@ set_direction_right:
 
 handle_arrow_keys:
     // Read next two characters of escape sequence
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 2
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 2
+    bl      read_keys
 
     cmp     x0, 2
     b.ne    handle_input_done
@@ -2845,17 +2843,13 @@ wait_for_restart_or_quit:
     mov     fp, sp
 
 restart_input_loop:
-    // Check for a key. stdin is still non-blocking here, so when no key
-    // is waiting, sleep before trying again or the loop keeps the CPU busy.
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
 
     cmp     x0, 1
     b.eq    restart_have_key
 
+    // Without a sleep here the loop keeps the CPU busy
     ldr     x0, =anim_sleep_time
     mov     x1, 0
     mov     x8, SYS_NANOSLEEP
