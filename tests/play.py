@@ -20,7 +20,7 @@ class Game(Terminal):
         self.type("s" * MODES.index(mode) + "\r")
         time.sleep(stall)
         self.wait_for("Q=Quit")
-        self.steered = None
+        self.head = 0, 0
 
     def put(self, char):
         # the snake's body is only a colour, so give it a letter
@@ -35,15 +35,20 @@ class Game(Terminal):
 
     def steer(self, goal):
         """Turns towards the nearest goal, around the snake and the walls."""
-        head, goals = self.find("@"), self.find(goal) or self.find("*")
+        head = (self.find("@") or [self.head])[0]
+        if head == self.head:
+            return
+        heading = head[0] - self.head[0], head[1] - self.head[1]
+        self.head = head
+        goals = self.find(goal) or self.find("*")
         blocked = set(self.find("o#")) - set(goals)
-        # the game takes one key for each step, so more than that would queue up
-        queue = collections.deque((cell, "") for cell in head if head != self.steered)
-        self.steered = head
+        queue = collections.deque([(head, "")])
         while queue:
             cell, first = queue.popleft()
             if cell in goals:
-                self.type(first)
+                # the game reads one key for each step, so keys that don't turn would queue up
+                if STEPS[first] != heading:
+                    self.type(first)
                 break
             for key, (dx, dy) in STEPS.items():
                 to = cell[0] + dx, cell[1] + dy
@@ -73,6 +78,13 @@ def fits():
     game.type("q")
     game.wait_for("[R] Restart")
     assert game.scrolled == 0, f"the screen scrolled {game.scrolled} times"
+
+
+def starts_whole():
+    """the snake is in one piece from its first step"""
+    game = Game("classic")
+    (x, y), body = game.find("@")[0], game.find("o")
+    assert body == [(x - 2, y), (x - 1, y)], f"head at {x, y}, body at {body}"
 
 
 def slow_terminal():
@@ -141,7 +153,7 @@ def run(check):
 
 
 if __name__ == "__main__":
-    checks = [fits, slow_terminal, gives_back, mines_hurt, powerups, record]
+    checks = [fits, starts_whole, slow_terminal, gives_back, mines_hurt, powerups, record]
     with multiprocessing.Pool(len(checks)) as pool:
         results = pool.map(run, checks)
     for ok, text in results:
