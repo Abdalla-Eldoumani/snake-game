@@ -1106,15 +1106,15 @@ init_game:
 
     bl      load_high_scores
 
-    bl      place_food
-
-    // Initialize obstacles for Level 4
+    // Snake, then walls, then food: each one only takes cells the grid says are empty
+    bl      update_grid
     ldr     x0, =current_level
     ldr     w0, [x0]
     cmp     w0, LEVEL_OBSTACLES
     b.ne    skip_obstacle_init
     bl      init_obstacles
 skip_obstacle_init:
+    bl      place_food
     bl      update_grid
 
     ldr     x0, =quit_flag
@@ -1134,72 +1134,18 @@ memset_done:
     ret
 
 init_obstacles:
-    stp     fp, lr, [sp, -16]!
+    stp     fp, lr, [sp, -32]!
     mov     fp, sp
+    str     x19, [sp, 16]
 
-    ldr     x19, =obstacle_positions
-    mov     w20, 0  // Obstacle counter
-
+    mov     w19, NUM_OBSTACLES
 init_obstacle_loop:
-    cmp     w20, NUM_OBSTACLES
-    b.ge    init_obstacles_done
+    bl      add_obstacle
+    subs    w19, w19, 1
+    b.ne    init_obstacle_loop
 
-    // Generate random position
-init_obstacle_retry:
-    ldr     x0, =random_buffer
-    mov     x1, 2
-    mov     x2, 0
-    mov     x8, SYS_GETRANDOM
-    svc     0
-
-    ldr     x0, =random_buffer
-    ldrb    w1, [x0]
-    mov     w2, GRID_WIDTH
-    udiv    w3, w1, w2
-    mul     w3, w3, w2
-    sub     w21, w1, w3  // x = w21
-
-    ldrb    w1, [x0, 1]
-    mov     w2, GRID_HEIGHT
-    udiv    w3, w1, w2
-    mul     w3, w3, w2
-    sub     w22, w1, w3  // y = w22
-
-    // keep clear of the snake's starting square: 3 cells either side
-    mov     w0, (GRID_WIDTH / 2)
-    sub     w1, w0, 3
-    add     w2, w0, 3
-    cmp     w21, w1
-    b.lt    position_ok
-    cmp     w21, w2
-    b.gt    position_ok
-
-    mov     w0, (GRID_HEIGHT / 2)
-    sub     w1, w0, 3
-    add     w2, w0, 3
-    cmp     w22, w1
-    b.lt    position_ok
-    cmp     w22, w2
-    b.gt    position_ok
-
-    b       init_obstacle_retry
-
-position_ok:
-    mov     w0, 8
-    mul     w0, w20, w0
-    add     x0, x19, x0
-    str     w21, [x0]
-    str     w22, [x0, 4]
-
-    add     w20, w20, 1
-    b       init_obstacle_loop
-
-init_obstacles_done:
-    ldr     x0, =obstacle_count
-    mov     w1, NUM_OBSTACLES
-    str     w1, [x0]
-
-    ldp     fp, lr, [sp], 16
+    ldr     x19, [sp, 16]
+    ldp     fp, lr, [sp], 32
     ret
 
 // Add one obstacle at a random empty cell away from the snake's head,
@@ -1260,6 +1206,15 @@ add_obstacle_retry:
     add     w5, w5, w6
     cmp     w5, 3
     b.le    add_obstacle_retry
+
+    // The snake starts again in the middle after every life, so 3 cells either side stay clear
+    sub     w1, w10, (GRID_WIDTH / 2 - 3)
+    cmp     w1, 6
+    b.hi    add_obstacle_clear      // unsigned, so left of the area counts too
+    sub     w1, w11, (GRID_HEIGHT / 2 - 3)
+    cmp     w1, 6
+    b.ls    add_obstacle_retry
+add_obstacle_clear:
 
     // Only claim a cell that is empty right now
     mov     w2, GRID_WIDTH
