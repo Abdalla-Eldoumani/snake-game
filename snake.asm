@@ -4066,8 +4066,9 @@ hs_divider_len = . - hs_divider
 level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S to select, ENTER to start, Q to quit\x1b[0m\n"
 level_select_prompt_len = . - level_select_prompt
 
-// The list starts under the logo, on row 8. Everything has to fit in 24 rows.
-cursor_to_menu: .ascii "\x1b[8;1H\x1b[J"
+// The list starts under the logo, on row 8, and everything has to fit in 24 rows. It is drawn
+// over the last one, because clearing first makes it flicker.
+cursor_to_menu: .ascii "\x1b[8;1H"
 cursor_to_menu_len = . - cursor_to_menu
 
 level_indicator: .ascii "  \x1b[97m\x1b[1m▶ \x1b[0m"
