@@ -23,6 +23,9 @@ SYS_IOCTL = 29
 SYS_GETRANDOM = 278
 SYS_FCNTL = 25
 SYS_CLOCK_GETTIME = 113
+SYS_KILL = 129
+SYS_RT_SIGACTION = 134
+SYS_GETPID = 172
 SYS_OPENAT = 56
 SYS_CLOSE = 57
 AT_FDCWD = -100
@@ -46,6 +49,14 @@ ECHO = 0x0008
 F_GETFL = 3
 F_SETFL = 4
 O_NONBLOCK = 0x800
+TERMIOS_LFLAG = 12
+TERMIOS_CC = 16                     // c_line, then the control characters, 20 bytes in all
+TERMIOS_VSUSP = 27
+
+// A caught signal goes back to its default action before the handler runs
+SA_NODEFER = 0x40000000
+SA_RESETHAND = 0x80000000
+SIGSET_BYTES = 8
 
 // Game constants
 GRID_WIDTH = 30
@@ -119,14 +130,17 @@ _start:
     cmp     x0, 0
     b.ne    exit_error
 
+    bl      catch_signals
+
     bl      set_raw_mode
     cmp     x0, 0
-    b.ne    restore_and_exit
+    b.ne    leave_and_exit
 
     bl      set_nonblocking_input
     cmp     x0, 0
-    b.ne    restore_and_exit
+    b.ne    leave_and_exit
 
+    bl      enter_screen
     bl      load_high_scores
 
     bl      show_welcome_screen
@@ -135,7 +149,6 @@ _start:
     bl      init_game
 
     bl      clear_screen
-    bl      hide_cursor
 
 game_loop:
     bl      handle_input
@@ -172,11 +185,10 @@ pause_loop:
     b       game_loop
 
 game_over:
-    bl      show_cursor
     bl      display_game_over
 
-restore_and_exit:
-    bl      restore_terminal_settings
+leave_and_exit:
+    bl      leave_screen
 
     mov     x0, 0
     b       exit_program
@@ -521,11 +533,7 @@ level_selection_sleep:
     b       level_selection_loop
 
 menu_quit_selected:
-    bl      restore_terminal_settings
-    bl      show_cursor
-    mov     x0, 0
-    mov     x8, SYS_EXIT
-    svc     0
+    b       leave_and_exit
 
 display_level_options:
     stp     fp, lr, [sp, -16]!
@@ -854,6 +862,13 @@ save_terminal_settings:
     mov     fp, sp
 
     mov     x0, STDIN_FILENO
+    mov     x1, F_GETFL
+    mov     x8, SYS_FCNTL
+    svc     0
+    ldr     x1, =stdin_flags
+    str     x0, [x1]
+
+    mov     x0, STDIN_FILENO
     mov     x1, TCGETS
     ldr     x2, =termios_orig
     mov     x8, SYS_IOCTL
@@ -871,19 +886,15 @@ set_raw_mode:
     mov     x2, 60                  // sizeof(struct termios) on aarch64 Linux
     bl      memcpy
 
-    // In c_lflag, turn off ICANON (input waits for enter) and ECHO (typed keys are shown)
+    // ICANON makes input wait for enter, ECHO shows the typed keys
     ldr     x0, =termios_raw
-    ldr     w1, [x0, 12]            // c_lflag sits 12 bytes into termios
-    mov     w2, ICANON
-    orr     w2, w2, ECHO
+    ldr     w1, [x0, TERMIOS_LFLAG]
+    mov     w2, ICANON | ECHO
     bic     w1, w1, w2
-    str     w1, [x0, 12]
+    str     w1, [x0, TERMIOS_LFLAG]
 
-    // VMIN=1, VTIME=0: a read returns as soon as one key arrives
-    mov     w1, 1
-    strb    w1, [x0, 17]
-    mov     w1, 0
-    strb    w1, [x0, 18]
+    // Ctrl-Z would hand the shell a terminal that is still in raw mode
+    strb    wzr, [x0, TERMIOS_VSUSP]
 
     mov     x0, STDIN_FILENO
     mov     x1, TCSETS
@@ -898,12 +909,9 @@ set_nonblocking_input:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
 
-    mov     x0, STDIN_FILENO
-    mov     x1, F_GETFL
-    mov     x8, SYS_FCNTL
-    svc     0
-
-    orr     x2, x0, O_NONBLOCK
+    ldr     x2, =stdin_flags
+    ldr     x2, [x2]
+    orr     x2, x2, O_NONBLOCK
     mov     x0, STDIN_FILENO
     mov     x1, F_SETFL
     mov     x8, SYS_FCNTL
@@ -912,7 +920,22 @@ set_nonblocking_input:
     ldp     fp, lr, [sp], 16
     ret
 
-restore_terminal_settings:
+enter_screen:
+    stp     fp, lr, [sp, -16]!
+    mov     fp, sp
+
+    mov     x0, STDOUT_FILENO
+    ldr     x1, =enter_screen_seq
+    mov     x2, enter_screen_seq_len
+    mov     x8, SYS_WRITE
+    svc     0
+
+    ldp     fp, lr, [sp], 16
+    ret
+
+// Gives the terminal back the way save_terminal_settings found it. The flags count too: the
+// shell reads through the same open file, and its next program fails if reads don't block.
+leave_screen:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
 
@@ -922,8 +945,56 @@ restore_terminal_settings:
     mov     x8, SYS_IOCTL
     svc     0
 
+    mov     x0, STDIN_FILENO
+    mov     x1, F_SETFL
+    ldr     x2, =stdin_flags
+    ldr     x2, [x2]
+    mov     x8, SYS_FCNTL
+    svc     0
+
+    mov     x0, STDOUT_FILENO
+    ldr     x1, =leave_screen_seq
+    mov     x2, leave_screen_seq_len
+    mov     x8, SYS_WRITE
+    svc     0
+
     ldp     fp, lr, [sp], 16
     ret
+
+// Sends everything that ends a program early, Ctrl-C and a crash included, to on_fatal_signal.
+catch_signals:
+    // The playground has no signals and stops a program that asks for one. Its terminal is the
+    // only kind that reports no control characters at all.
+    ldr     x9, =termios_orig
+    ldp     x0, x1, [x9, TERMIOS_CC]
+    ldr     w2, [x9, TERMIOS_CC + 16]
+    orr     x0, x0, x1
+    orr     x0, x0, x2
+    cbz     x0, catch_signals_done
+
+    ldr     x9, =fatal_signals
+catch_next_signal:
+    ldrb    w0, [x9], 1
+    cbz     w0, catch_signals_done
+    ldr     x1, =fatal_action
+    mov     x2, 0
+    mov     x3, SIGSET_BYTES
+    mov     x8, SYS_RT_SIGACTION
+    svc     0
+    b       catch_next_signal
+catch_signals_done:
+    ret
+
+// w0 = the signal. Its default action is back by now, so sending it again ends the game the way
+// it would have ended without a handler.
+on_fatal_signal:
+    mov     w19, w0
+    bl      leave_screen
+    mov     x8, SYS_GETPID
+    svc     0
+    mov     w1, w19
+    mov     x8, SYS_KILL
+    svc     0
 
 memcpy:
     cbz     x2, memcpy_done
@@ -2164,32 +2235,6 @@ clear_screen:
     ldp     fp, lr, [sp], 16
     ret
 
-hide_cursor:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =hide_cursor_seq
-    mov     x2, hide_cursor_seq_len
-    mov     x8, SYS_WRITE
-    svc     0
-
-    ldp     fp, lr, [sp], 16
-    ret
-
-show_cursor:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =show_cursor_seq
-    mov     x2, show_cursor_seq_len
-    mov     x8, SYS_WRITE
-    svc     0
-
-    ldp     fp, lr, [sp], 16
-    ret
-
 draw_game:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
@@ -2893,7 +2938,6 @@ do_restart:
     bl      init_game
 
     bl      clear_screen
-    bl      hide_cursor
 
     ldp     fp, lr, [sp], 16
     b       game_loop
@@ -2906,7 +2950,6 @@ do_quit_menu:
 
     bl      init_game
     bl      clear_screen
-    bl      hide_cursor
 
     ldp     fp, lr, [sp], 16
     b       game_loop
@@ -4131,6 +4174,14 @@ skip_done:
 // Terminal settings
 termios_orig:   .skip 60
 termios_raw:    .skip 60
+    .balign 8
+stdin_flags:    .skip 8
+
+// A kernel sigaction: handler, flags, a restorer nothing needs, and an empty mask
+fatal_action:   .dword on_fatal_signal, SA_RESETHAND | SA_NODEFER, 0, 0
+
+// HUP INT QUIT ILL TRAP ABRT BUS FPE SEGV PIPE TERM
+fatal_signals:  .byte 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 0
 
 // Game state
 game_grid:      .skip (GRID_WIDTH * GRID_HEIGHT)
@@ -4273,11 +4324,12 @@ anim_newline_len = . - anim_newline
 clear_screen_seq: .ascii "\x1b[2J"
 clear_screen_seq_len = . - clear_screen_seq
 
-hide_cursor_seq: .ascii "\x1b[?25l"
-hide_cursor_seq_len = . - hide_cursor_seq
+// The game draws on the terminal's second screen, so leaving brings the shell's own back
+enter_screen_seq: .ascii "\x1b[?1049h\x1b[?25l"
+enter_screen_seq_len = . - enter_screen_seq
 
-show_cursor_seq: .ascii "\x1b[?25h"
-show_cursor_seq_len = . - show_cursor_seq
+leave_screen_seq: .ascii "\x1b[0m\x1b[?25h\x1b[?1049l"
+leave_screen_seq_len = . - leave_screen_seq
 
 move_cursor_home: .ascii "\x1b[1;1H"
 move_cursor_home_len = . - move_cursor_home
