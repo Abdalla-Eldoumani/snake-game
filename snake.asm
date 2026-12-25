@@ -3136,7 +3136,7 @@ load_high_scores:
 
     mov     x19, x0
     ldr     x1, =high_score_buffer
-    mov     x2, 128
+    mov     x2, 127
     mov     x8, SYS_READ
     svc     0
 
@@ -3149,6 +3149,8 @@ load_high_scores:
     cmp     x20, 0
     b.le    set_no_file_flag
 
+    ldr     x0, =high_score_buffer
+    strb    wzr, [x0, x20]
     bl      parse_multilevel_scores
 
     ldr     x0, =file_exists
@@ -3658,7 +3660,6 @@ parse_level1_score:
     bl      parse_number_from_position
     ldr     x1, =high_score_level1
     str     w0, [x1]
-    // parse_number_from_position already advances past newline, don't skip again
     b       parse_next_level
 
 parse_level2_score:
@@ -3732,53 +3733,36 @@ compare_done:
     ldp     fp, lr, [sp], 16
     ret
 
-// Parse number from current position x19
-// Returns number in w0
+// Reads the digits at x19 into w0 and stops on the first byte that isn't one. A number past
+// MAX_SCORE, which only an edited file can hold, counts as MAX_SCORE.
 parse_number_from_position:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-
-    mov     w0, 0
-    mov     w1, 10
+    mov     x0, 0
+    mov     x1, 10
+    ldr     x3, =MAX_SCORE
 
 parse_number_loop:
-    ldrb    w2, [x19], 1
-
-    // Check for end of number (newline, space, null)
-    cbz     w2, parse_number_done
-    cmp     w2, 10
-    b.eq    parse_number_done
-    cmp     w2, 32
-    b.eq    parse_number_done
-
-    // Check if digit
-    sub     w2, w2, 48  // Convert ASCII to digit
-    cmp     w2, 0
-    b.lt    parse_number_done
+    ldrb    w2, [x19]
+    sub     w2, w2, '0'
     cmp     w2, 9
-    b.gt    parse_number_done
-
-    mul     w0, w0, w1
-    add     w0, w0, w2
+    b.hi    parse_number_done       // unsigned, so bytes below '0' end it too
+    madd    x0, x0, x1, x2
+    cmp     x0, x3
+    csel    x0, x0, x3, lt
+    add     x19, x19, 1
     b       parse_number_loop
 
 parse_number_done:
-    ldp     fp, lr, [sp], 16
     ret
 
+// Moves x19 to the start of the next line, or to the NUL that ends the buffer
 skip_to_next_line:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-
-skip_loop:
-    ldrb    w0, [x19], 1
+    ldrb    w0, [x19]
     cbz     w0, skip_done
+    add     x19, x19, 1
     cmp     w0, 10
-    b.eq    skip_done
-    b       skip_loop
+    b.ne    skip_to_next_line
 
 skip_done:
-    ldp     fp, lr, [sp], 16
     ret
 
 .data
