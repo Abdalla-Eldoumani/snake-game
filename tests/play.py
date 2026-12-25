@@ -46,7 +46,7 @@ class Game(Terminal):
         while queue:
             cell, first = queue.popleft()
             if cell in goals:
-                # the game reads one key for each step, so keys that don't turn would queue up
+                # a key that doesn't turn does nothing
                 if STEPS[first] != heading:
                     self.type(first)
                 break
@@ -127,7 +127,7 @@ def powerups():
             game.listen(0.005)
             game.steer("~-")
             if "SLOW" in game.lines()[0]:
-                assert re.search(r"SLOW \d+s$", game.lines()[0]), game.lines()[0]
+                assert re.search(r"SLOW (1[5-9]|20)s$", game.lines()[0]), game.lines()[0]
                 return
     raise AssertionError("no slow motion in two minutes of eight games")
 
@@ -144,6 +144,22 @@ def record():
     assert f"LEVEL1:{score}" in saved and "LEVEL4:50" in saved, saved
 
 
+def held_key():
+    """a key held down doesn't hold up the next turn, and a pause doesn't turn the snake"""
+    game = Game("endless")
+    game.type("d" * 40 + "w")
+    row = game.find("@")[0][1]
+    game.listen(1.5)
+    assert game.find("@")[0][1] != row, "still going right"
+    game.type(" ")
+    game.wait_for("PAUSED")
+    game.type("da")
+    game.listen(1)
+    game.type(" ")
+    game.listen(1)
+    assert game.number("♥:") == 3, "turning twice in the pause cost a life"
+
+
 def run(check):
     try:
         check()
@@ -153,7 +169,7 @@ def run(check):
 
 
 if __name__ == "__main__":
-    checks = [fits, starts_whole, slow_terminal, gives_back, mines_hurt, powerups, record]
+    checks = [fits, starts_whole, slow_terminal, gives_back, mines_hurt, powerups, record, held_key]
     with multiprocessing.Pool(len(checks)) as pool:
         results = pool.map(run, checks)
     for ok, text in results:
