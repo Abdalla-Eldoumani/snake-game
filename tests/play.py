@@ -12,11 +12,13 @@ SNAKE_COLOURS = ("42", "102")
 
 
 class Game(Terminal):
-    def __init__(self, mode, best={}):
+    def __init__(self, mode, best=None, stall=0):
         command = sys.argv[1:-1] + [os.path.abspath(sys.argv[-1])]
         super().__init__(command, {"file.txt": best} if best else {})
         self.wait_for("Q to quit")
+        time.sleep(stall)
         self.type("s" * MODES.index(mode) + "\r")
+        time.sleep(stall)
         self.wait_for("Q=Quit")
         self.steered = None
 
@@ -71,6 +73,12 @@ def fits():
     game.type("q")
     game.wait_for("[R] Restart")
     assert game.scrolled == 0, f"the screen scrolled {game.scrolled} times"
+
+
+def slow_terminal():
+    """a terminal that falls behind still gets the whole picture"""
+    game = Game("classic", stall=2)
+    assert not game.shows("to start"), "the menu is still behind the board:\n" + "\n".join(game.lines())
 
 
 def gives_back():
@@ -133,7 +141,7 @@ def run(check):
 
 
 if __name__ == "__main__":
-    checks = [fits, gives_back, mines_hurt, powerups, record]
+    checks = [fits, slow_terminal, gives_back, mines_hurt, powerups, record]
     with multiprocessing.Pool(len(checks)) as pool:
         results = pool.map(run, checks)
     for ok, text in results:
