@@ -1362,6 +1362,7 @@ handle_arrow_keys:
     b.eq    set_direction_right
     cmp     w1, 'D'
     b.eq    set_direction_left
+    b       handle_input_done
 
 toggle_pause:
     ldr     x0, =game_paused
