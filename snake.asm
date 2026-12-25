@@ -3349,64 +3349,27 @@ save_high_scores:
     // openat(dirfd, pathname, flags, mode)
     mov     x0, AT_FDCWD
     ldr     x1, =high_score_file
-    mov     x2, 577                 // O_WRONLY | O_CREAT | O_TRUNC
+    mov     x2, O_WRONLY | O_CREAT | O_TRUNC
     mov     x3, 420                 // mode 0644
     mov     x8, SYS_OPENAT
     svc     0
 
-    mov     x19, x0
-
-    mov     x0, x19
     cmp     x0, 0
     b.lt    save_high_scores_error
+    mov     x19, x0
 
-    mov     x0, x19
     ldr     x1, =high_score_buffer
     mov     x2, x20
     mov     x8, SYS_WRITE
     svc     0
+    sub     x20, x20, x0            // what a full disk left out
 
     mov     x0, x19
     mov     x8, SYS_CLOSE
     svc     0
-
-    // This checks close()'s result; write()'s result is not checked
-    cmp     x0, 0
-    b.lt    save_high_scores_error
-
-    b       save_high_scores_done
+    cbz     x20, save_high_scores_done
 
 save_high_scores_error:
-    // Try alternative path in /tmp directory
-    ldr     x0, =high_score_file_tmp
-    mov     x1, O_WRONLY
-    orr     x1, x1, O_CREAT
-    orr     x1, x1, O_TRUNC
-    mov     x2, 420
-    mov     x8, SYS_OPENAT
-    svc     0
-
-    cmp     x0, 0
-    b.lt    save_high_scores_final_error
-
-    mov     x19, x0
-    ldr     x1, =high_score_buffer
-    mov     x2, x20
-    mov     x8, SYS_WRITE
-    svc     0
-
-    mov     x0, x19
-    mov     x8, SYS_CLOSE
-    svc     0
-
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =save_tmp_success_text
-    mov     x2, save_tmp_success_text_len
-    mov     x8, SYS_WRITE
-    svc     0
-    b       save_high_scores_done
-
-save_high_scores_final_error:
     mov     x0, STDOUT_FILENO
     ldr     x1, =save_error_text
     mov     x2, save_error_text_len
@@ -3844,7 +3807,6 @@ high_score_buffer: .skip 128
 
 // High score file
 high_score_file: .asciz "file.txt"
-high_score_file_tmp: .asciz "/tmp/snake_high_score.txt"
 
 // Level labels for file format
 level1_label: .ascii "LEVEL1:"
@@ -4116,10 +4078,7 @@ no_indicator_len = . - no_indicator
 clear_line: .ascii "\x1b[2K\r"
 clear_line_len = . - clear_line
 
-save_error_text: .ascii "(Error: Could not save high score to file.txt - check permissions)\n"
+save_error_text: .ascii "(could not save the high score to file.txt)\n"
 save_error_text_len = . - save_error_text
-
-save_tmp_success_text: .ascii "(High score saved to /tmp/snake_high_score.txt)\n"
-save_tmp_success_text_len = . - save_tmp_success_text
 
 bell_sound: .ascii "\x07"
