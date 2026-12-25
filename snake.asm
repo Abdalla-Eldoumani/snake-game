@@ -40,6 +40,7 @@ O_TRUNC = 512
 // Standard file descriptors
 STDIN_FILENO = 0
 STDOUT_FILENO = 1
+STDERR_FILENO = 2
 
 // Terminal control constants
 TCGETS = 0x5401
@@ -197,6 +198,11 @@ leave_and_exit:
     b       exit_program
 
 exit_error:
+    mov     x0, STDERR_FILENO
+    ldr     x1, =no_terminal_text
+    mov     x2, no_terminal_text_len
+    mov     x8, SYS_WRITE
+    svc     0
     mov     x0, 1
 
 exit_program:
@@ -4079,6 +4085,9 @@ no_indicator_len = . - no_indicator
 
 clear_line: .ascii "\x1b[2K\r"
 clear_line_len = . - clear_line
+
+no_terminal_text: .ascii "snake: this needs a terminal to play in\n"
+no_terminal_text_len = . - no_terminal_text
 
 save_error_text: .ascii "(could not save the high score to file.txt)\n"
 save_error_text_len = . - save_error_text
