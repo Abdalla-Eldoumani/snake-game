@@ -1600,18 +1600,9 @@ check_self_collision:
     ldrb    w1, [x0, x2]
     cmp     w1, CELL_SNAKE
     b.eq    collision_detected
-
-    ldr     x0, =current_level
-    ldr     w0, [x0]
-    cmp     w0, LEVEL_OBSTACLES
-    b.ne    no_collision
-
-    ldr     x0, =game_grid
-    ldrb    w1, [x0, x2]
     cmp     w1, CELL_OBSTACLE
     b.eq    collision_detected
 
-no_collision:
     mov     x0, 0
     ldp     fp, lr, [sp], 16
     ret
