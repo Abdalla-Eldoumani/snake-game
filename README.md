@@ -14,7 +14,7 @@ Snake for a Linux terminal, written in ARM64 assembly. It doesn't use the C libr
 
 [Play it in your browser](https://aarch64-playground.com/playground?example=snake). I wrote the emulator it runs in, too.
 
-## Run it
+## Play it
 
 On a PC with Ubuntu, or Ubuntu inside WSL on Windows, this cross-compiles the game and starts it with `qemu-aarch64`:
 
@@ -27,7 +27,7 @@ make run
 
 On 64-bit ARM Linux, a Raspberry Pi for example, `sudo apt install make m4 binutils` is enough and the same `make run` uses no emulator.
 
-WASD or the arrows steer, Space pauses and Q ends the run.
+WASD or the arrows steer, Space pauses and Q ends the run. The game never looks at the size of your window, so anything smaller than 80x24 breaks the picture. The only sound is the terminal's bell.
 
 ## Modes
 
@@ -59,9 +59,5 @@ The body is a ring of 600 cells, one for every square of the 30x20 board. A step
 While you play, the terminal hides the cursor, doesn't show what you type and hands over every key without waiting for Enter. Those are settings of the terminal, so they'd still be on after the game is gone. Q, Ctrl-C, a kill and a crash all end in one routine that puts them back.
 
 `make test` checks that by playing the game from Python. It also steers onto a mine, waits for a power-up, beats a high score and stops reading the screen for a while. It should print seven lines that start with `ok`.
-
-## What it doesn't do
-
-The game never looks at the size of your window, so anything smaller than 80x24 breaks the picture. The only sound is the terminal's bell.
 
 The licence is [MIT](LICENSE).
