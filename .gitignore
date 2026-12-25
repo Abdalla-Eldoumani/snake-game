@@ -3,6 +3,11 @@ snake.s
 snake
 *.o
 
+# the high scores
+file.txt
+
+__pycache__/
+
 # editor files
 .vscode/
 *.swp
