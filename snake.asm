@@ -143,11 +143,12 @@ _start:
     bl      enter_screen
     bl      load_high_scores
 
+choose_mode:
     bl      show_welcome_screen
     bl      get_level_selection
 
+start_game:
     bl      init_game
-
     bl      clear_screen
 
 game_loop:
@@ -186,6 +187,8 @@ pause_loop:
 
 game_over:
     bl      display_game_over
+    cbnz    w0, start_game
+    b       choose_mode
 
 leave_and_exit:
     bl      leave_screen
@@ -2893,7 +2896,7 @@ display_game_over:
     ldp     fp, lr, [sp], 16
     ret
 
-// Wait for R (restart) or Q (quit to menu) input
+// Waits for R or Q. Returns w0 = 1 for the same mode again, 0 for the menu.
 wait_for_restart_or_quit:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
@@ -2934,25 +2937,15 @@ restart_have_key:
     b       restart_input_loop
 
 do_restart:
-    // Reinitialize game (keep current level)
-    bl      init_game
-
-    bl      clear_screen
-
-    ldp     fp, lr, [sp], 16
-    b       game_loop
+    mov     w0, 1
+    b       restart_done
 
 do_quit_menu:
-    // Go back to level selection
-    bl      clear_screen
-    bl      show_welcome_screen
-    bl      get_level_selection
+    mov     w0, 0
 
-    bl      init_game
-    bl      clear_screen
-
+restart_done:
     ldp     fp, lr, [sp], 16
-    b       game_loop
+    ret
 
 play_death_flash:
     stp     fp, lr, [sp, -16]!
