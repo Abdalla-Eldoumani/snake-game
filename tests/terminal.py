@@ -60,7 +60,8 @@ class Terminal:
             elif char >= " ":
                 self.put(char)
             elif final == "H":
-                self.row, self.col = (int(n) - 1 for n in args.split(";")) if args else (0, 0)
+                row, col = (int(n) for n in args.split(";")) if args else (1, 1)
+                self.row, self.col = min(row, ROWS) - 1, min(col, COLS) - 1
             elif final == "G":
                 self.col = int(args) - 1
             elif final == "J":
