@@ -1744,6 +1744,7 @@ add_score_done:
 skip_escalation:
 
     bl      place_food
+    bl      try_spawn_powerup
 
 no_food_collision:
     bl      check_powerup_collision
