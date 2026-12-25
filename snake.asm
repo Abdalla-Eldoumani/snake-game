@@ -3205,12 +3205,7 @@ build_multilevel_file_format:
     mov     w1, level1_label_len
     bl      copy_string_to_buffer
 
-    // Add Level 1 score - use maximum of current and backup
-    mov     w0, w21               // w0 = current Level 1 score
-    ldr     x25, =level1_backup
-    ldr     w25, [x25]            // w25 = backup Level 1 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+    mov     w0, w21
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3226,12 +3221,7 @@ build_multilevel_file_format:
     mov     w1, level2_label_len
     bl      copy_string_to_buffer
 
-    // Add Level 2 score - use maximum of current and backup
-    mov     w0, w22               // w0 = current Level 2 score
-    ldr     x25, =level2_backup
-    ldr     w25, [x25]            // w25 = backup Level 2 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+    mov     w0, w22
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3247,12 +3237,7 @@ build_multilevel_file_format:
     mov     w1, level3_label_len
     bl      copy_string_to_buffer
 
-    // Add Level 3 score - use maximum of current and backup
-    mov     w0, w23               // w0 = current Level 3 score
-    ldr     x25, =level3_backup
-    ldr     w25, [x25]            // w25 = backup Level 3 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+    mov     w0, w23
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3268,12 +3253,7 @@ build_multilevel_file_format:
     mov     w1, level4_label_len
     bl      copy_string_to_buffer
 
-    // Add Level 4 score - use maximum of current and backup
-    mov     w0, w24               // w0 = current Level 4 score
-    ldr     x25, =level4_backup
-    ldr     w25, [x25]            // w25 = backup Level 4 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+    mov     w0, w24
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3293,10 +3273,6 @@ build_multilevel_file_format:
 
     ldr     x0, =high_score_level5
     ldr     w0, [x0]
-    ldr     x25, =level5_backup
-    ldr     w25, [x25]
-    cmp     w0, w25
-    csel    w0, w25, w0, lt
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3314,10 +3290,6 @@ build_multilevel_file_format:
 
     ldr     x0, =high_score_level6
     ldr     w0, [x0]
-    ldr     x25, =level6_backup
-    ldr     w25, [x25]
-    cmp     w0, w25
-    csel    w0, w25, w0, lt
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3363,172 +3335,10 @@ copy_done:
     ldp     fp, lr, [sp], 16
     ret
 
-// Find string in buffer
-// x19 = buffer, x1 = string to find, w2 = string length
-// Returns x0 = pointer to found string or 0 if not found
-find_string_in_buffer:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-
-    mov     x3, x19  // Current search position
-
-find_loop:
-    ldrb    w4, [x3]
-    cbz     w4, find_not_found  // End of buffer
-
-    mov     x5, x3   // Position to compare
-    mov     x6, x1   // String to find
-    mov     w7, 0   // Counter
-
-find_compare_loop:
-    cmp     w7, w2
-    b.ge    find_found  // Found complete match
-
-    ldrb    w8, [x5, x7]
-    ldrb    w9, [x6, x7]
-    cmp     w8, w9
-    b.ne    find_next_char
-
-    add     w7, w7, 1
-    b       find_compare_loop
-
-find_next_char:
-    add     x3, x3, 1
-    b       find_loop
-
-find_found:
-    mov     x0, x3  // Return pointer to found string
-    b       find_done
-
-find_not_found:
-    mov     x0, 0  // Return null
-
-find_done:
-    ldp     fp, lr, [sp], 16
-    ret
-
-preserve_all_levels_from_file:
+save_high_scores:
     stp     fp, lr, [sp, -32]!
     mov     fp, sp
     stp     x19, x20, [sp, 16]
-
-    // Initialize all backups to 0
-    ldr     x0, =level1_backup
-    str     wzr, [x0]
-    ldr     x0, =level2_backup
-    str     wzr, [x0]
-    ldr     x0, =level3_backup
-    str     wzr, [x0]
-    ldr     x0, =level4_backup
-    str     wzr, [x0]
-    ldr     x0, =level5_backup
-    str     wzr, [x0]
-    ldr     x0, =level6_backup
-    str     wzr, [x0]
-
-    // Try to read the current file
-    mov     x0, AT_FDCWD
-    ldr     x1, =high_score_file
-    mov     x2, 0  // O_RDONLY
-    mov     x8, SYS_OPENAT
-    svc     0
-
-    cmp     x0, 0
-    b.lt    preserve_all_done  // File doesn't exist, nothing to preserve
-
-    mov     x19, x0  // Save file descriptor
-
-    mov     x0, x19
-    ldr     x1, =high_score_buffer
-    mov     x2, 128
-    mov     x8, SYS_READ
-    svc     0
-
-    mov     x0, x19
-    mov     x8, SYS_CLOSE
-    svc     0
-
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level1_label
-    mov     w2, level1_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level2
-    add     x19, x0, level1_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level1_backup
-    str     w0, [x1]
-
-preserve_level2:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level2_label
-    mov     w2, level2_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level3
-    add     x19, x0, level2_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level2_backup
-    str     w0, [x1]
-
-preserve_level3:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level3_label
-    mov     w2, level3_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level4
-    add     x19, x0, level3_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level3_backup
-    str     w0, [x1]
-
-preserve_level4:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level4_label
-    mov     w2, level4_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level5
-    add     x19, x0, level4_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level4_backup
-    str     w0, [x1]
-
-preserve_level5:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level5_label
-    mov     w2, level5_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level6
-    add     x19, x0, level5_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level5_backup
-    str     w0, [x1]
-
-preserve_level6:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level6_label
-    mov     w2, level6_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_all_done
-    add     x19, x0, level6_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level6_backup
-    str     w0, [x1]
-
-preserve_all_done:
-    ldp     x19, x20, [sp, 16]
-    ldp     fp, lr, [sp], 32
-    ret
-
-save_high_scores:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-
-    bl      preserve_all_levels_from_file
 
     bl      build_multilevel_file_format
 
@@ -3602,135 +3412,39 @@ save_high_scores_final_error:
     svc     0
 
 save_high_scores_done:
-    ldp     fp, lr, [sp], 16
+    ldp     x19, x20, [sp, 16]
+    ldp     fp, lr, [sp], 32
     ret
 
+// Saves the score if it beats the best one for this mode, and says so unless it is the first
+// score there is.
 check_and_update_records:
-    stp     fp, lr, [sp, -64]!
+    stp     fp, lr, [sp, -32]!
     mov     fp, sp
-    stp     x22, x23, [sp, 16]
-    stp     x24, x25, [sp, 32]
-    stp     x26, x27, [sp, 48]
+    stp     x19, x20, [sp, 16]
 
-    // Save all high scores before any operations
-    ldr     x0, =high_score_level1
-    ldr     w22, [x0]  // Save Level 1
-    ldr     x0, =high_score_level2
-    ldr     w23, [x0]  // Save Level 2
-    // Also save Level 2 to backup location
-    ldr     x0, =level2_backup
-    str     w23, [x0]  // Store Level 2 in backup
-    ldr     x0, =high_score_level3
-    ldr     w24, [x0]  // Save Level 3
-    ldr     x0, =high_score_level4
-    ldr     w25, [x0]  // Save Level 4
-    ldr     x0, =high_score_level5
-    ldr     w26, [x0]  // Save Level 5
-    ldr     x0, =high_score_level6
-    ldr     w27, [x0]  // Save Level 6
+    // A game in another window may have saved since this one started
+    bl      load_high_scores
 
-    ldr     x0, =score
-    ldr     w19, [x0]  // w19 = current score
-
-    // Get current level and determine which high score to check
+    // One word for each mode, in menu order
     ldr     x0, =current_level
     ldr     w0, [x0]
+    sub     w0, w0, 1
+    ldr     x1, =high_score_level1
+    add     x20, x1, x0, lsl 2
 
-    // Get appropriate level high score address
-    cmp     w0, LEVEL_NORMAL
-    b.eq    check_level1_record
-    cmp     w0, LEVEL_NO_WALLS
-    b.eq    check_level2_record
-    cmp     w0, LEVEL_SUPER_FAST
-    b.eq    check_level3_record
-    cmp     w0, LEVEL_OBSTACLES
-    b.eq    check_level4_record
-    cmp     w0, LEVEL_HYPER
-    b.eq    check_level5_record
-    cmp     w0, LEVEL_MINEFIELD
-    b.eq    check_level6_record
-    b       check_records_done  // Unknown level, skip
-
-check_level1_record:
-    ldr     x20, =high_score_level1
-    b       compare_and_update
-
-check_level2_record:
-    ldr     x20, =high_score_level2
-    b       compare_and_update
-
-check_level3_record:
-    ldr     x20, =high_score_level3
-    b       compare_and_update
-
-check_level4_record:
-    ldr     x20, =high_score_level4
-    b       compare_and_update
-
-check_level5_record:
-    ldr     x20, =high_score_level5
-    b       compare_and_update
-
-check_level6_record:
-    ldr     x20, =high_score_level6
-    b       compare_and_update
-
-compare_and_update:
-    ldr     w21, [x20]  // w21 = current high score for this level
-    cmp     w19, w21
+    ldr     x0, =score
+    ldr     w19, [x0]
+    ldr     w0, [x20]
+    cmp     w19, w0
     b.le    check_records_done
 
     str     w19, [x20]
     bl      save_high_scores
 
-    // Only show message if file existed (had previous scores to beat)
     ldr     x0, =file_exists
     ldr     w0, [x0]
-    cmp     w0, 1
-    b.ne    check_records_done
-
-    // the message needs the file's own value: an in-memory score can be
-    // higher than what was ever saved
-    ldr     x0, =current_level
-    ldr     w0, [x0]
-
-    cmp     w0, LEVEL_NORMAL
-    b.eq    verify_backup_level1
-    cmp     w0, LEVEL_NO_WALLS
-    b.eq    verify_backup_level2
-    cmp     w0, LEVEL_SUPER_FAST
-    b.eq    verify_backup_level3
-    cmp     w0, LEVEL_OBSTACLES
-    b.eq    verify_backup_level4
-    cmp     w0, LEVEL_HYPER
-    b.eq    verify_backup_level5
-    cmp     w0, LEVEL_MINEFIELD
-    b.eq    verify_backup_level6
-    b       check_records_done  // Unknown level, skip message
-
-verify_backup_level1:
-    ldr     x0, =level1_backup
-    b       do_backup_verify
-verify_backup_level2:
-    ldr     x0, =level2_backup
-    b       do_backup_verify
-verify_backup_level3:
-    ldr     x0, =level3_backup
-    b       do_backup_verify
-verify_backup_level4:
-    ldr     x0, =level4_backup
-    b       do_backup_verify
-verify_backup_level5:
-    ldr     x0, =level5_backup
-    b       do_backup_verify
-verify_backup_level6:
-    ldr     x0, =level6_backup
-    b       do_backup_verify
-
-do_backup_verify:
-    ldr     w0, [x0]            // w0 = backup value from file
-    cmp     w19, w0
-    b.le    check_records_done
+    cbz     w0, check_records_done
 
     mov     x0, STDOUT_FILENO
     ldr     x1, =new_record_text
@@ -3741,50 +3455,8 @@ do_backup_verify:
     bl      play_new_record_sound
 
 check_records_done:
-    // Only restore scores that weren't supposed to be updated
-    ldr     x0, =current_level
-    ldr     w0, [x0]
-
-    cmp     w0, LEVEL_NORMAL
-    b.eq    skip_level1_restore
-    ldr     x1, =high_score_level1
-    str     w22, [x1]
-skip_level1_restore:
-
-    cmp     w0, LEVEL_NO_WALLS
-    b.eq    skip_level2_restore
-    ldr     x1, =high_score_level2
-    str     w23, [x1]
-skip_level2_restore:
-
-    cmp     w0, LEVEL_SUPER_FAST
-    b.eq    skip_level3_restore
-    ldr     x1, =high_score_level3
-    str     w24, [x1]
-skip_level3_restore:
-
-    cmp     w0, LEVEL_OBSTACLES
-    b.eq    skip_level4_restore
-    ldr     x1, =high_score_level4
-    str     w25, [x1]
-skip_level4_restore:
-
-    cmp     w0, LEVEL_HYPER
-    b.eq    skip_level5_restore
-    ldr     x1, =high_score_level5
-    str     w26, [x1]
-skip_level5_restore:
-
-    cmp     w0, LEVEL_MINEFIELD
-    b.eq    skip_level6_restore
-    ldr     x1, =high_score_level6
-    str     w27, [x1]
-skip_level6_restore:
-
-    ldp     x22, x23, [sp, 16]
-    ldp     x24, x25, [sp, 32]
-    ldp     x26, x27, [sp, 48]
-    ldp     fp, lr, [sp], 64
+    ldp     x19, x20, [sp, 16]
+    ldp     fp, lr, [sp], 32
     ret
 
 play_food_sound:
@@ -4176,12 +3848,6 @@ high_score_level4: .word 0
 high_score_level5: .word 0
 high_score_level6: .word 0
 file_exists:    .word 0
-level1_backup:  .word 0
-level2_backup:  .word 0
-level3_backup:  .word 0
-level4_backup:  .word 0
-level5_backup:  .word 0
-level6_backup:  .word 0
 
 // Input/output buffers
 input_buffer:   .skip 4
