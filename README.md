@@ -1,8 +1,6 @@
-# Snake Game - ARM64 Assembly
+# Snake in ARM64 assembly
 
-Snake for the terminal, written in ARMv8 (AArch64) assembly with no libc:
-raw Linux syscalls, raw terminal mode, real-time input, ANSI rendering.
-Six game modes, combo scoring, power-ups, lives, and per-mode high scores.
+Snake for a Linux terminal, written in ARM64 assembly. It doesn't use the C library, so when the game needs a key, a random number or the time, it asks the kernel directly.
 
 ```
     ███████ ███    ██  █████  ██   ██ ███████
@@ -12,36 +10,24 @@ Six game modes, combo scoring, power-ups, lives, and per-mode high scores.
     ███████ ██   ████ ██   ██ ██   ██ ███████
 ```
 
+![Ten seconds of the mines mode. The snake eats two golden foods at a streak of x5, wraps around the edges and picks up slow motion](docs/mines.gif)
+
+[Play it in your browser](https://aarch64-playground.com/playground?example=snake). I wrote the emulator it runs in, too.
+
 ## Run it
 
-**ARM64 Linux** (Raspberry Pi, Apple Silicon VM, any aarch64 box):
+On a PC with Ubuntu, or Ubuntu inside WSL on Windows, this cross-compiles the game and starts it with `qemu-aarch64`:
 
 ```bash
+sudo apt install make m4 binutils-aarch64-linux-gnu qemu-user
+git clone https://github.com/Abdalla-Eldoumani/snake-game
+cd snake-game
 make run
 ```
 
-**x86_64 via QEMU** (setup details in QEMU_SETUP_GUIDE.md):
+On 64-bit ARM Linux, a Raspberry Pi for example, `sudo apt install make m4 binutils` is enough and the same `make run` uses no emulator.
 
-```bash
-sudo apt install m4 qemu-user gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
-make qemu-run
-```
-
-**Browser**: the exact same program runs in the
-[AArch64 Playground](https://aarch64-playground.com/playground?example=snake) --
-its emulator implements the terminal syscalls this game stands on and
-hands it the terminal pane. Same keys, same game, no install.
-
-A prebuilt static binary ships with each release:
-`qemu-aarch64 ./snake-linux-arm64` (or run it directly on arm64).
-
-## Controls
-
-| where | keys |
-|---|---|
-| menu | W/S or arrows to select, ENTER to start, Q to quit |
-| game | WASD or arrows to steer, SPACE to pause, Q to end the run |
-| game over | R to restart, Q for the menu |
+WASD or the arrows steer, Space pauses and Q ends the run.
 
 ## Modes
 
@@ -62,37 +48,20 @@ A prebuilt static binary ships with each release:
 - The game over screen tallies the run: food eaten, time alive, longest
   length, deepest combo
 
-High scores persist per mode in `file.txt`, written and re-read with raw
-`openat`/`read`/`write`/`close` syscalls; older four-line files load fine.
+High scores persist per mode in `file.txt`, in the folder you started the game from.
 
-## Under the hood
+## How the snake moves
 
-- Kernel interface only: `read`, `write`, `ioctl` (termios raw mode),
-  `fcntl` (non-blocking stdin), `nanosleep` (frame pacing),
-  `clock_gettime`, `getrandom`, `openat`/`close`, `exit`
-- Static memory throughout: a 30x20 grid, a circular buffer for the
-  snake body, no allocator
-- The source is `snake.asm`: m4 register aliases and symbol constants,
-  expanded by `m4 snake.asm > snake.s` before assembly
+The body is a ring of 600 cells, one for every square of the 30x20 board. A step writes the new head into the next slot and nothing else in the ring moves. Eating adds one to the length, so for that step the tail stays where it was.
 
-## Build targets
+## Getting your terminal back
 
-```bash
-make            # m4 + as + ld (native arm64)
-make gcc        # gcc -nostdlib -static instead of as/ld
-make qemu-run   # cross-build and run under qemu-aarch64
-make clean      # remove snake, snake.s, snake.o
-```
+While you play, the terminal hides the cursor, doesn't show what you type and hands over every key without waiting for Enter. Those are settings of the terminal, so they'd still be on after the game is gone. Q, Ctrl-C, a kill and a crash all end in one routine that puts them back.
 
-## Files
+`make test` checks that by playing the game from Python. It also steers onto a mine, waits for a power-up, beats a high score and stops reading the screen for a while. It should print seven lines that start with `ok`.
 
-```
-snake.asm            the game
-Makefile             build targets above
-file.txt             high scores, one LEVELn: line per mode
-QEMU_SETUP_GUIDE.md  x86_64 setup
-```
+## What it doesn't do
 
-## License
+The game never looks at the size of your window, so anything smaller than 80x24 breaks the picture. The only sound is the terminal's bell.
 
-MIT
+The licence is [MIT](LICENSE).
