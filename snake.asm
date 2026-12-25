@@ -1028,36 +1028,7 @@ init_game:
     mov     x2, (GRID_WIDTH * GRID_HEIGHT)
     bl      memset
 
-    // Initialize snake at center
-    ldr     x0, =snake_length
-    mov     w1, INITIAL_SNAKE_LENGTH
-    str     w1, [x0]
-
-    ldr     x0, =snake_head_index
-    mov     w1, 0
-    str     w1, [x0]
-
-    ldr     x0, =snake_direction
-    mov     w1, DIR_RIGHT
-    str     w1, [x0]
-
-    // Place initial snake segments
-    mov     x0, (GRID_WIDTH / 2)
-    mov     x1, (GRID_HEIGHT / 2)
-
-    // Head
-    ldr     x2, =snake_body
-    str     w0, [x2]
-    str     w1, [x2, 4]
-
-    // Body segments
-    sub     w0, w0, 1
-    str     w0, [x2, 8]
-    str     w1, [x2, 12]
-
-    sub     w0, w0, 1
-    str     w0, [x2, 16]
-    str     w1, [x2, 20]
+    bl      reset_snake_position
 
     ldr     x0, =score
     mov     w1, 0
@@ -1074,13 +1045,6 @@ init_game:
     ldr     x0, =lives_remaining
     mov     w1, INITIAL_LIVES
     str     w1, [x0]
-
-    ldr     x0, =powerup_spawned
-    str     wzr, [x0]
-    ldr     x0, =powerup_active
-    str     wzr, [x0]
-    ldr     x0, =powerup_timer
-    str     wzr, [x0]
 
     // Fresh run: reset the streak, the per-run records, the gold
     // timer, and the obstacle count
@@ -1606,7 +1570,7 @@ lives_game_over:
     ldp     fp, lr, [sp], 16
     ret
 
-// Reset snake position to center (keeps score/food count)
+// A new snake in the middle of the board, heading right. The score and the food count stay.
 reset_snake_position:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
@@ -1615,31 +1579,23 @@ reset_snake_position:
     mov     w1, INITIAL_SNAKE_LENGTH
     str     w1, [x0]
 
-    ldr     x0, =snake_head_index
-    mov     w1, 0
-    str     w1, [x0]
-
     ldr     x0, =snake_direction
     mov     w1, DIR_RIGHT
     str     w1, [x0]
 
-    // Place snake at center
-    mov     x0, (GRID_WIDTH / 2)
-    mov     x1, (GRID_HEIGHT / 2)
+    // The body is read backwards from the head, so the tail goes in the first slot
+    ldr     x0, =snake_head_index
+    mov     w1, INITIAL_SNAKE_LENGTH - 1
+    str     w1, [x0]
 
-    // Head
     ldr     x2, =snake_body
-    str     w0, [x2]
-    str     w1, [x2, 4]
-
-    // Body segments
-    sub     w0, w0, 1
-    str     w0, [x2, 8]
-    str     w1, [x2, 12]
-
-    sub     w0, w0, 1
-    str     w0, [x2, 16]
-    str     w1, [x2, 20]
+    mov     w0, (GRID_WIDTH / 2) - 2
+    mov     w1, (GRID_HEIGHT / 2)
+    stp     w0, w1, [x2]
+    add     w0, w0, 1
+    stp     w0, w1, [x2, 8]
+    add     w0, w0, 1
+    stp     w0, w1, [x2, 16]
 
     ldr     x0, =powerup_spawned
     str     wzr, [x0]
