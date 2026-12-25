@@ -2523,13 +2523,14 @@ skip_combo_indicator:
     mov     x8, SYS_WRITE
     svc     0
 
-    // Show timer / 5 as a rough countdown. The timer starts at 50 and
-    // drops by one each game tick (a tick sleeps 400 ms in slow-mo)
+    // Seconds left, rounded up. A tick lasts SLOWMO_SPEED ms while this is on.
     ldr     x0, =powerup_timer
     ldr     w0, [x0]
-    mov     w1, 5
-    udiv    w0, w0, w1          // w0 = timer / 5
-    add     w0, w0, 1          // Add 1 to avoid showing 0 while active
+    mov     w1, SLOWMO_SPEED
+    mul     w0, w0, w1
+    add     w0, w0, 999
+    mov     w1, 1000
+    udiv    w0, w0, w1
 
     ldr     x1, =slowmo_timer_buffer
     bl      int_to_string
@@ -4384,13 +4385,13 @@ slowmo_prefix: .ascii " \x1b[44m\x1b[1m SLOW "
 slowmo_prefix_len = . - slowmo_prefix
 
 slowmo_suffix: .ascii "s \x1b[0m"
+slowmo_suffix_len = . - slowmo_suffix
 
 combo_prefix: .ascii " \x1b[93m\x1b[1mx"
 combo_prefix_len = . - combo_prefix
 
 combo_suffix: .ascii "\x1b[0m"
 combo_suffix_len = . - combo_suffix
-slowmo_suffix_len = . - slowmo_suffix
 
 slowmo_timer_buffer: .skip 4
 
