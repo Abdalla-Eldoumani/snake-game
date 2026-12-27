@@ -25,6 +25,14 @@ make run
 
 That's for a PC with Ubuntu, or Ubuntu inside WSL, and it runs the game with `qemu-aarch64`. On a Raspberry Pi or any other 64-bit ARM Linux you only need `make m4 binutils`, and `make run` starts it directly.
 
+If you don't want to build it, download [snake-linux-arm64](https://github.com/Abdalla-Eldoumani/snake-game/releases/latest/download/snake-linux-arm64) from the latest release:
+
+```bash
+chmod +x snake-linux-arm64
+./snake-linux-arm64                 # on a Pi with a 64-bit system
+qemu-aarch64 ./snake-linux-arm64    # on a PC, after sudo apt install qemu-user
+```
+
 WASD or the arrows steer, Space pauses and Q ends the run. The game never looks at the size of your window, so anything smaller than 80x24 breaks the picture.
 
 ## Modes
