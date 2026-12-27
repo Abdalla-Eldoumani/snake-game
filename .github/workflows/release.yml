@@ -1,0 +1,34 @@
+name: release
+
+# A pushed version tag gets the game attached to its release. Started by hand from a branch, this
+# does everything except attach it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y m4 binutils-aarch64-linux-gnu qemu-user
+      - run: make
+      - run: aarch64-linux-gnu-strip -o snake-linux-arm64 snake
+      - name: Play the file people will download
+        run: python3 tests/play.py qemu-aarch64 ./snake-linux-arm64
+      - name: Attach it to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum snake-linux-arm64 > SHA256SUMS.txt
+          gh release view "$GITHUB_REF_NAME" ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "snake $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" snake-linux-arm64 SHA256SUMS.txt --clobber
