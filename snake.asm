@@ -75,8 +75,8 @@ LEVEL_HYPER = 5
 LEVEL_MINEFIELD = 6
 LEVEL_QUIT = 7
 
-// Rows the menu needs, all of it and without the logo. One of them is spare, because the longest
-// line takes two rows in a window 60 columns wide.
+// Rows the menu needs, all of it and without the logo. The last one stays empty for the newline
+// in leave_screen_seq, which would scroll the menu on a terminal without a second screen.
 MENU_ROWS = 24
 MENU_ROWS_NO_LOGO = 17
 
@@ -3874,11 +3874,13 @@ anim_newline_len = . - anim_newline
 clear_screen_seq: .ascii "\x1b[2J"
 clear_screen_seq_len = . - clear_screen_seq
 
-// The game draws on the terminal's second screen, so leaving brings the shell's own back
-enter_screen_seq: .ascii "\x1b[?1049h\x1b[?25l"
+// The game draws on the terminal's second screen, so leaving brings the shell's own back. Line
+// wrap is off, because a line that takes two rows in a narrow window scrolls the picture.
+enter_screen_seq: .ascii "\x1b[?1049h\x1b[?25l\x1b[?7l"
 enter_screen_seq_len = . - enter_screen_seq
 
-leave_screen_seq: .ascii "\x1b[0m\x1b[?25h\x1b[?1049l"
+// The newline is for a terminal without a second screen: the shell's prompt starts on its own line
+leave_screen_seq: .ascii "\x1b[0m\x1b[?25h\x1b[?7h\n\x1b[?1049l"
 leave_screen_seq_len = . - leave_screen_seq
 
 move_cursor_home: .ascii "\x1b[1;1H"
@@ -4028,7 +4030,7 @@ level_4_text_len = . - level_4_text
 level_5_text: .ascii "\x1b[91m HYPER   \x1b[0m\x1b[90m- Accelerates with every bite\x1b[0m\n"
 level_5_text_len = . - level_5_text
 
-level_6_text: .ascii "\x1b[94m MINES   \x1b[0m\x1b[90m- Edges wrap, and a new mine drops every five seconds\x1b[0m\n"
+level_6_text: .ascii "\x1b[94m MINES   \x1b[0m\x1b[90m- Edges wrap, a new mine every five seconds\x1b[0m\n"
 level_6_text_len = . - level_6_text
 
 quit_option_text: .ascii "\x1b[91m EXIT    \x1b[0m\x1b[90m- Quit to terminal\x1b[0m\n"
@@ -4059,7 +4061,7 @@ hs_mines_label_len = . - hs_mines_label
 hs_divider: .ascii "\n\x1b[90m    ─────────────────────────────────\x1b[0m\n"
 hs_divider_len = . - hs_divider
 
-level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S to select, ENTER to start, Q to quit\x1b[0m"
+level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S, ENTER plays, Q to quit\x1b[0m"
 level_select_prompt_len = . - level_select_prompt
 
 level_indicator: .ascii "  \x1b[97m\x1b[1m▶ \x1b[0m"
