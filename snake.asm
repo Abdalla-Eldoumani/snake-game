@@ -45,6 +45,7 @@ STDERR_FILENO = 2
 // Terminal control constants
 TCGETS = 0x5401
 TCSETS = 0x5402
+TIOCGWINSZ = 0x5413
 ICANON = 0x0002
 ECHO = 0x0008
 F_GETFL = 3
@@ -73,6 +74,11 @@ LEVEL_OBSTACLES = 4
 LEVEL_HYPER = 5
 LEVEL_MINEFIELD = 6
 LEVEL_QUIT = 7
+
+// Rows the menu needs, all of it and without the logo. One of them is spare, because the longest
+// line takes two rows in a window 60 columns wide.
+MENU_ROWS = 24
+MENU_ROWS_NO_LOGO = 17
 
 // Score cap. Adding points and reading the score file both stop here,
 // so a score never grows past nine digits and every column that
@@ -219,6 +225,44 @@ show_welcome_screen:
     ldp     fp, lr, [sp], 16
     ret
 
+// Starts one frame of the menu at the top of the screen. A window that changes size can move the
+// last frame, so that clears the screen once. Returns w0 = the window's rows, MENU_ROWS if the
+// terminal doesn't say.
+start_menu_frame:
+    stp     fp, lr, [sp, -32]!
+    mov     fp, sp
+    str     x19, [sp, 16]
+
+    ldr     x2, =window_size
+    ldr     w19, [x2]               // w19 = rows and columns of the last frame
+    mov     x0, STDOUT_FILENO
+    mov     x1, TIOCGWINSZ
+    mov     x8, SYS_IOCTL
+    svc     0
+
+    ldr     x0, =window_size
+    ldr     w0, [x0]
+    cmp     w0, w19
+    b.eq    menu_same_size
+    bl      clear_screen
+
+menu_same_size:
+    mov     x0, STDOUT_FILENO
+    ldr     x1, =move_cursor_home
+    mov     x2, move_cursor_home_len
+    mov     x8, SYS_WRITE
+    svc     0
+
+    ldr     x0, =window_size
+    ldrh    w0, [x0]
+    cbnz    w0, menu_rows_known
+    mov     w0, MENU_ROWS
+
+menu_rows_known:
+    ldr     x19, [sp, 16]
+    ldp     fp, lr, [sp], 32
+    ret
+
 // Draw one frame of animated logo (called from level selection loop)
 draw_animated_logo_frame:
     stp     fp, lr, [sp, -16]!
@@ -228,12 +272,6 @@ draw_animated_logo_frame:
 
     ldr     x0, =anim_snake_x
     ldr     w19, [x0]               // x19 = snake head X position
-
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =move_cursor_home
-    mov     x2, move_cursor_home_len
-    mov     x8, SYS_WRITE
-    svc     0
 
     // Draw each logo row with glow effect
     ldr     x20, =logo_row_1
@@ -397,8 +435,9 @@ anim_row_done:
     ret
 
 get_level_selection:
-    stp     fp, lr, [sp, -16]!
+    stp     fp, lr, [sp, -32]!
     mov     fp, sp
+    stp     x19, x20, [sp, 16]
 
     ldr     x0, =current_level
     mov     w1, LEVEL_NORMAL
@@ -411,8 +450,13 @@ get_level_selection:
     bl      clear_input_buffer
 
 level_selection_loop:
+    bl      start_menu_frame
+    mov     w20, w0
+    cmp     w20, MENU_ROWS
+    b.lo    level_selection_list
     bl      draw_animated_logo_frame
 
+level_selection_list:
     bl      display_level_options
 
     mov     x0, 1
@@ -515,7 +559,8 @@ level_confirm_selection:
     cmp     w1, LEVEL_QUIT
     b.eq    menu_quit_selected
 
-    ldp     fp, lr, [sp], 16
+    ldp     x19, x20, [sp, 16]
+    ldp     fp, lr, [sp], 32
     ret
 
 level_selection_sleep:
@@ -530,16 +575,12 @@ level_selection_sleep:
 menu_quit_selected:
     b       leave_and_exit
 
+// Draws the list over the last one, because clearing first makes it flicker. That only works while
+// nothing scrolls, so a window with no room for the high scores doesn't get them.
+// w20 = the window's rows
 display_level_options:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-
-    // Position cursor at menu start
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =cursor_to_menu
-    mov     x2, cursor_to_menu_len
-    mov     x8, SYS_WRITE
-    svc     0
 
     mov     x0, STDOUT_FILENO
     ldr     x1, =level_select_text
@@ -718,6 +759,9 @@ display_quit_text:
     mov     x8, SYS_WRITE
     svc     0
 
+    cmp     w20, MENU_ROWS_NO_LOGO
+    b.lo    display_level_prompt
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =high_score_label
     mov     x2, high_score_label_len
@@ -826,6 +870,7 @@ display_quit_text:
     mov     x8, SYS_WRITE
     svc     0
 
+display_level_prompt:
     mov     x0, STDOUT_FILENO
     ldr     x1, =level_select_prompt
     mov     x2, level_select_prompt_len
@@ -3687,6 +3732,7 @@ termios_orig:   .skip 60
 termios_raw:    .skip 60
     .balign 8
 stdin_flags:    .skip 8
+window_size:    .skip 8             // rows, columns and two sizes in pixels, 16 bits each
 
 // A kernel sigaction: handler, flags, a restorer nothing needs, and an empty mask
 fatal_action:   .dword on_fatal_signal, SA_RESETHAND | SA_NODEFER, 0, 0
@@ -4013,13 +4059,8 @@ hs_mines_label_len = . - hs_mines_label
 hs_divider: .ascii "\n\x1b[90m    ─────────────────────────────────\x1b[0m\n"
 hs_divider_len = . - hs_divider
 
-level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S to select, ENTER to start, Q to quit\x1b[0m\n"
+level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S to select, ENTER to start, Q to quit\x1b[0m"
 level_select_prompt_len = . - level_select_prompt
-
-// The list starts under the logo, on row 8, and everything has to fit in 24 rows. It is drawn
-// over the last one, because clearing first makes it flicker.
-cursor_to_menu: .ascii "\x1b[8;1H"
-cursor_to_menu_len = . - cursor_to_menu
 
 level_indicator: .ascii "  \x1b[97m\x1b[1m▶ \x1b[0m"
 level_indicator_len = . - level_indicator
