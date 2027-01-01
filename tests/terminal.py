@@ -1,4 +1,4 @@
-"""Runs a program on a pseudo-terminal and keeps the 80x24 screen it draws."""
+"""Runs a program on a pseudo-terminal and keeps the screen it draws, 80x24 until it is resized."""
 import codecs, fcntl, os, pty, re, select, struct, subprocess, tempfile, termios, time
 
 ROWS, COLS = 24, 80
@@ -8,12 +8,12 @@ UNFINISHED = re.compile(r"(\x1b(\[[?0-9;]*)?)?$")
 
 class Terminal:
     def __init__(self, command, files={}):
-        self.cells = [[" "] * COLS for _ in range(ROWS)]
+        self.cells, self.rows = [], 0
         self.row = self.col = self.scrolled = 0
         self.colour, self.modes, self.rest = "", {}, ""
         self.decode = codecs.getincrementaldecoder("utf-8")().decode
         self.master, self.slave = pty.openpty()
-        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("4H", ROWS, COLS, 0, 0))
+        self.resize(ROWS)
         self.before = self.state()
         self.folder = tempfile.TemporaryDirectory()
         for name, text in files.items():
@@ -23,6 +23,12 @@ class Terminal:
         self.program = subprocess.Popen(
             command, cwd=self.folder.name, stdin=self.slave, stdout=self.slave, stderr=self.slave,
             start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+
+    def resize(self, rows):
+        """Changes the height. A terminal keeps the bottom of a picture that got too tall."""
+        self.cells = self.cells[-rows:] + [[" "] * COLS for _ in range(rows - self.rows)]
+        self.row, self.rows = min(self.row, rows - 1), rows
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("4H", rows, COLS, 0, 0))
 
     def state(self):
         """What the next program would notice: the settings, and whether reading blocks."""
@@ -52,20 +58,20 @@ class Terminal:
         for args, final, char in TOKEN.findall(text):
             if char == "\n":
                 self.row, self.col = self.row + 1, 0
-                if self.row == ROWS:
+                if self.row == self.rows:
                     self.cells = self.cells[1:] + [[" "] * COLS]
-                    self.row, self.scrolled = ROWS - 1, self.scrolled + 1
+                    self.row, self.scrolled = self.rows - 1, self.scrolled + 1
             elif char == "\r":
                 self.col = 0
             elif char >= " ":
                 self.put(char)
             elif final == "H":
                 row, col = (int(n) for n in args.split(";")) if args else (1, 1)
-                self.row, self.col = min(row, ROWS) - 1, min(col, COLS) - 1
+                self.row, self.col = min(row, self.rows) - 1, min(col, COLS) - 1
             elif final == "G":
                 self.col = int(args) - 1
             elif final == "J":
-                self.cells = [[" "] * COLS for _ in range(ROWS)]
+                self.cells = [[" "] * COLS for _ in range(self.rows)]
             elif final == "K":
                 self.cells[self.row] = [" "] * COLS
             elif final == "m":
