@@ -4,17 +4,17 @@
 usage: play.py [qemu-aarch64] ./snake
 """
 import collections, multiprocessing, os, re, signal, sys, time
-from terminal import Terminal
+from terminal import TOKEN, Terminal
 
 MODES = ["classic", "endless", "speed", "maze", "hyper", "mines"]
 STEPS = {"w": (0, -1), "s": (0, 1), "a": (-1, 0), "d": (1, 0)}
 SNAKE_COLOURS = ("42", "102")
+COMMAND = sys.argv[1:-1] + [os.path.abspath(sys.argv[-1])]
 
 
 class Game(Terminal):
     def __init__(self, mode, best=None, stall=0):
-        command = sys.argv[1:-1] + [os.path.abspath(sys.argv[-1])]
-        super().__init__(command, {"file.txt": best} if best else {})
+        super().__init__(COMMAND, {"file.txt": best} if best else {})
         self.wait_for("Q to quit")
         time.sleep(stall)
         self.type("s" * MODES.index(mode) + "\r")
@@ -64,6 +64,33 @@ class Game(Terminal):
         return done(self)
 
 
+class Menu(Terminal):
+    """Looks at the screen after every character of a redraw, from one move to the top to the next."""
+
+    def __init__(self):
+        super().__init__(COMMAND)
+        self.redraws, self.last, self.changed, self.flickered = 0, self.cells, set(), set()
+
+    def draw(self, text):
+        for token in TOKEN.finditer(text):
+            if token[0] == "\x1b[1;1H":
+                # what changed and came back was wrong in between
+                self.flickered |= {(x, y) for x, y in self.changed if self.cells[y][x] == self.last[y][x]}
+                self.last, self.changed = [row[:] for row in self.cells], set()
+                self.redraws += 1
+            super().draw(token[0])
+            for y, (row, last) in enumerate(zip(self.cells, self.last)):
+                if row != last:
+                    self.changed |= {(x, y) for x, (new, old) in enumerate(zip(row, last)) if new != old}
+
+    def redraw(self):
+        """Waits until what was on its way is drawn, and a whole redraw after it."""
+        enough, end = self.redraws + 4, time.monotonic() + 15
+        while self.redraws < enough:
+            assert time.monotonic() < end, "the menu stopped"
+            self.listen(0.05)
+
+
 def fits():
     """the menu, the board, the pause box and the last screen fit 80x24"""
     game = Game("classic")
@@ -78,6 +105,24 @@ def fits():
     game.type("q")
     game.wait_for("[R] Restart")
     assert game.scrolled == 0, f"the screen scrolled {game.scrolled} times"
+
+
+def short_window():
+    """the menu is whole and doesn't flicker in a window of 24 to 13 rows"""
+    menu = Menu()
+    menu.redraw()
+    lines = {line.replace("▶", " ") for line in menu.lines()}
+    for rows in [*range(24, 12, -1), 24]:
+        menu.resize(rows)
+        menu.redraw()
+        menu.flickered.clear()
+        menu.type("s")
+        menu.redraw()
+        picture = ["".join(row).rstrip() for row in menu.last]
+        shown = f"{rows} rows:\n" + "\n".join(picture)
+        assert {line.replace("▶", " ") for line in picture} <= lines, "pieces of old lines in " + shown
+        assert "▶" in "".join(picture), "no arrow in " + shown
+        assert not menu.flickered, f"{len(menu.flickered)} places flicker in " + shown
 
 
 def starts_whole():
@@ -169,7 +214,7 @@ def run(check):
 
 
 if __name__ == "__main__":
-    checks = [fits, starts_whole, slow_terminal, gives_back, mines_hurt, powerups, record, held_key]
+    checks = [fits, short_window, starts_whole, slow_terminal, gives_back, mines_hurt, powerups, record, held_key]
     with multiprocessing.Pool(len(checks)) as pool:
         results = pool.map(run, checks)
     for ok, text in results:
