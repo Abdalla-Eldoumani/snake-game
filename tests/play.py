@@ -4,12 +4,38 @@
 usage: play.py [qemu-aarch64] ./snake
 """
 import collections, multiprocessing, os, re, signal, sys, time
-from terminal import TOKEN, Terminal
+from terminal import COLS, ROWS, TOKEN, Terminal
 
 MODES = ["classic", "endless", "speed", "maze", "hyper", "mines"]
 STEPS = {"w": (0, -1), "s": (0, 1), "a": (-1, 0), "d": (1, 0)}
 SNAKE_COLOURS = ("42", "102")
 COMMAND = sys.argv[1:-1] + [os.path.abspath(sys.argv[-1])]
+
+LOGO = """
+    ███████ ███    ██  █████  ██   ██ ███████
+    ██      ████   ██ ██   ██ ██  ██  ██
+    ███████ ██ ██  ██ ███████ █████   █████
+         ██ ██  ██ ██ ██   ██ ██  ██  ██
+    ███████ ██   ████ ██   ██ ██   ██ ███████
+           ~ Classic Arcade Game ~
+""".split("\n")[1:]
+LIST = """
+    SELECT A MODE:
+     CLASSIC - Traditional snake with walls
+     ENDLESS - Wrap around screen edges
+     SPEED   - The same board, much faster
+     MAZE    - Navigate around obstacles
+     HYPER   - Accelerates with every bite
+     MINES   - Edges wrap, a new mine every five seconds
+     EXIT    - Quit to terminal""".split("\n")[1:]
+SCORES = """
+    ─────────────────────────────────
+    ★ HIGH SCORES ★
+    Classic: 0            Endless: 0
+    Speed:   0            Maze:    0
+    Hyper:   0            Mines:   0
+    ─────────────────────────────────""".split("\n")
+KEYS = "    ↑/↓ or W/S, ENTER plays, Q to quit"
 
 
 class Game(Terminal):
@@ -68,11 +94,16 @@ class Menu(Terminal):
     """Looks at the screen after every character of a redraw, from one move to the top to the next."""
 
     def __init__(self):
+        self.redraws = self.clears = 0
         super().__init__(COMMAND)
-        self.redraws, self.last, self.changed, self.flickered = 0, self.cells, set(), set()
+
+    def resize(self, rows, cols=COLS):
+        super().resize(rows, cols)
+        self.last, self.changed, self.flickered = [row[:] for row in self.cells], set(), set()
 
     def draw(self, text):
         for token in TOKEN.finditer(text):
+            self.clears += token[0] == "\x1b[2J"
             if token[0] == "\x1b[1;1H":
                 # what changed and came back was wrong in between
                 self.flickered |= {(x, y) for x, y in self.changed if self.cells[y][x] == self.last[y][x]}
@@ -83,12 +114,16 @@ class Menu(Terminal):
                 if row != last:
                     self.changed |= {(x, y) for x, (new, old) in enumerate(zip(row, last)) if new != old}
 
-    def redraw(self):
-        """Waits until what was on its way is drawn, and a whole redraw after it."""
-        enough, end = self.redraws + 4, time.monotonic() + 15
-        while self.redraws < enough:
-            assert time.monotonic() < end, "the menu stopped"
+    def wait(self, done):
+        end = time.monotonic() + 15
+        while not done():
+            assert time.monotonic() < end, "the menu stopped at\n" + "\n".join(self.lines())
             self.listen(0.05)
+
+    def redraw(self):
+        """Waits for the end of this redraw and for the whole next one."""
+        enough = self.redraws + 2
+        self.wait(lambda: self.redraws >= enough)
 
 
 def fits():
@@ -107,22 +142,36 @@ def fits():
     assert game.scrolled == 0, f"the screen scrolled {game.scrolled} times"
 
 
-def short_window():
-    """the menu is whole and doesn't flicker in a window of 24 to 13 rows"""
+def menu_fits():
+    """the menu shows what its window has room for, whole and without flicker"""
     menu = Menu()
+    sizes = [(rows, 80) for rows in range(24, 12, -1)] + [(13, 40), (17, 40), (30, 40), (30, 80), (24, 80)]
+    for step, (rows, cols) in enumerate(sizes):
+        if step:
+            # what is still on its way was drawn for the last size, and only a new one clears the screen
+            clears = menu.clears
+            menu.resize(rows, cols)
+            menu.wait(lambda: menu.clears > clears)
+            menu.redraw()
+            menu.flickered.clear()
+            menu.type("s")
+        arrow = LIST[1 + step % 7].replace("    ", "  ▶ ", 1)
+        menu.wait_for(arrow[:20])
+        menu.redraw()
+
+        page = [arrow if line == LIST[1 + step % 7] else line for line in LIST]
+        page = (LOGO if rows >= 24 else []) + page + (SCORES if rows >= 17 else []) + [KEYS]
+        # the last column of a narrow window gets the end of a line that is cut, letter by letter
+        page = [line[:cols - 1].rstrip() for line in page] + [""] * (rows - len(page))
+        picture = ["".join(row)[:cols - 1].rstrip() for row in menu.last]
+        assert picture == page, f"{cols}x{rows}:\n" + "\n".join(picture)
+        flickered = [(x, y) for x, y in menu.flickered if x < cols - 1]
+        assert not flickered, f"{len(flickered)} places flicker at {cols}x{rows}"
+
+    menu.cells = [["x"] * COLS for _ in range(ROWS)]
     menu.redraw()
-    lines = {line.replace("▶", " ") for line in menu.lines()}
-    for rows in [*range(24, 12, -1), 24]:
-        menu.resize(rows)
-        menu.redraw()
-        menu.flickered.clear()
-        menu.type("s")
-        menu.redraw()
-        picture = ["".join(row).rstrip() for row in menu.last]
-        shown = f"{rows} rows:\n" + "\n".join(picture)
-        assert {line.replace("▶", " ") for line in picture} <= lines, "pieces of old lines in " + shown
-        assert "▶" in "".join(picture), "no arrow in " + shown
-        assert not menu.flickered, f"{len(menu.flickered)} places flicker in " + shown
+    left = [line for line in menu.lines() if "x" in re.sub(r"\dx+([EM])", r"\1", line)]
+    assert not left, "the menu doesn't draw over what another program wrote:\n" + "\n".join(left)
 
 
 def starts_whole():
@@ -135,7 +184,7 @@ def starts_whole():
 def slow_terminal():
     """a terminal that falls behind still gets the whole picture"""
     game = Game("classic", stall=2)
-    assert not game.shows("to start"), "the menu is still behind the board:\n" + "\n".join(game.lines())
+    assert not game.shows("Q to quit"), "the menu is still behind the board:\n" + "\n".join(game.lines())
 
 
 def gives_back():
@@ -214,7 +263,7 @@ def run(check):
 
 
 if __name__ == "__main__":
-    checks = [fits, short_window, starts_whole, slow_terminal, gives_back, mines_hurt, powerups, record, held_key]
+    checks = [fits, menu_fits, starts_whole, slow_terminal, gives_back, mines_hurt, powerups, record, held_key]
     with multiprocessing.Pool(len(checks)) as pool:
         results = pool.map(run, checks)
     for ok, text in results:
