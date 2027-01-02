@@ -33,7 +33,7 @@ chmod +x snake-linux-arm64
 qemu-aarch64 ./snake-linux-arm64    # on a PC, after sudo apt install qemu-user
 ```
 
-WASD or the arrows steer, Space pauses and Q ends the run. The game never looks at the size of your window, so anything smaller than 80x24 breaks the picture.
+WASD or the arrows steer, Space pauses and Q ends the run. The board needs a window of at least 80x24. In a shorter one the menu leaves out the logo, and then the high scores.
 
 ## Modes
 
@@ -58,6 +58,6 @@ High scores persist per mode in `file.txt`, in the folder you started the game f
 
 The body is a ring of 600 cells, one for every square of the 30x20 board. A step writes the new head into the next slot and nothing else in the ring moves. Eating adds one to the length, so for that step the tail stays where it was.
 
-Q, Ctrl-C, a kill and a crash all give you the terminal back the way it was. `make test` checks that by playing the game from Python, and prints eight lines that start with `ok`.
+Q, Ctrl-C, a kill and a crash all give you the terminal back the way it was. `make test` checks that by playing the game from Python, and prints nine lines that start with `ok`.
 
 The licence is [MIT](LICENSE).
